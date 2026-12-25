@@ -96,18 +96,22 @@ static void conecta(void) {
 /* ---- desenho ---- */
 static void barra_sessao(void) {
     est_cor(cr, T.barra, 1); cairo_rectangle(cr, 0, 0, W, TOPO); cairo_fill(cr);
-    double x = 6, y = 4, h = 48;
-    est_botao(cr, x, y, 120, h, "Desconectar", T.perigo, 13); zona(x, y, 120, h, 1); x += 126;
-    est_botao(cr, x, y, 110, h, ajustar ? "Ajustar" : "1:1", "#5b7894", 14); zona(x, y, 110, h, 2); x += 116;
-    est_botao(cr, x, y, 58, h, "▲", "#5b7894", 16); zona(x, y, 58, h, 3); x += 64;
-    est_botao(cr, x, y, 58, h, "▼", "#5b7894", 16); zona(x, y, 58, h, 4); x += 64;
-    est_botao(cr, x, y, 64, h, "", teclado_on ? T.destaque : "#5b7894", 14); est_glifo(cr, "teclado", x + 32, y + 24, 30, "#ffffff", 1); zona(x, y, 64, h, 5); x += 70;
+    /* F6b (24/12): no retrato (W < 600) os botões encolhem (alvos ≥ 48 px) e sobra lugar para o nome */
+    int e = W < 600; double x = 6, y = 4, h = 48, bd = e ? 100 : 120, ba = e ? 84 : 110, bs = e ? 50 : 58, bt = e ? 54 : 64;
+    const char *rd = "Desconectar"; if (est_mede(cr, rd, 13, 1) > bd - 10) rd = "Sair";   /* retrato a 140%: sem "Descone…" */
+    est_botao(cr, x, y, bd, h, rd, T.perigo, 13); zona(x, y, bd, h, 1); x += bd + 6;
+    est_botao(cr, x, y, ba, h, ajustar ? "Ajustar" : "1:1", "#5b7894", 14); zona(x, y, ba, h, 2); x += ba + 6;
+    est_botao(cr, x, y, bs, h, "▲", "#5b7894", 16); zona(x, y, bs, h, 3); x += bs + 6;
+    est_botao(cr, x, y, bs, h, "▼", "#5b7894", 16); zona(x, y, bs, h, 4); x += bs + 6;
+    est_botao(cr, x, y, bt, h, "", teclado_on ? T.destaque : "#5b7894", 14); est_glifo(cr, "teclado", x + bt / 2, y + 24, 30, "#ffffff", 1); zona(x, y, bt, h, 5); x += bt + 6;
     est_cor(cr, T.barra_txt, 1); est_texto(cr, cli && cli->desktopName ? cli->desktopName : endereco, x + 6, y + 30, 13, 1, 0, W - x - 12);
 }
+static int previa_barra;   /* prévia (VNC_TELA=barra): só a barra da sessão, sem libvncclient */
 static void desenha(void) {
     tema_carrega(); zonas_limpa();
     cairo_push_group(cr);
-    if (sessao && fb) {
+    if (previa_barra) { est_cor(cr, "#000000", 1); cairo_paint(cr); barra_sessao(); }
+    else if (sessao && fb) {
         est_cor(cr, "#000000", 1); cairo_paint(cr);
         int vw = W, vh = H - TOPO, fw = cli->width, fh = cli->height;
         if (ajustar) { esc = fmin((double)vw / fw, (double)vh / fh); ox = (vw - fw * esc) / 2; oy = TOPO + (vh - fh * esc) / 2; }
@@ -124,31 +128,40 @@ static void desenha(void) {
     } else {   /* tela de conexão */
         est_fundo(cr, W, H);
         est_cor(cr, T.texto, 1); est_texto(cr, "Conectar a um computador (VNC)", 20, 34, 18, 1, 0, W - 40);
-        double x = 20, y = 52, cw = W - 40 - 190, ks = est_tem_senhas() ? 48 : 0;   /* ks: espaço da 🔑 do Senhas */
-        for (int k = 0; k < 2; k++, y += 62) {
-            est_cor(cr, T.texto2, 1); est_texto(cr, k ? "Senha (não é gravada)" : "Endereço (ex.: 192.168.0.20 ou 192.168.0.20:1)", x, y + 12, 12, 0, 0, cw);
+        /* F6b (24/12): no retrato o "Conectar" vai para baixo dos campos, na largura toda (os campos ganham a linha) */
+        int estreito = W < 600;
+        double x = 20, y = 52, cw = estreito ? W - 40 : W - 40 - 190, ks = est_tem_senhas() ? 48 : 0;   /* ks: espaço da 🔑 do Senhas */
+        double rg = EST_FONTE > 1 ? 12 * (EST_FONTE - 1) : 0;   /* acima de 100%: o rótulo de cima cresce, a fileira também */
+        for (int k = 0; k < 2; k++, y += 62 + rg) {
+            const char *rot = k ? "Senha (não é gravada)" : "Endereço (ex.: 192.168.0.20 ou 192.168.0.20:1)";
+            if (!k && est_mede(cr, rot, 12, 0) > cw) rot = "Endereço (ex.: 192.168.0.20:1)";   /* sem "…" no exemplo */
+            est_cor(cr, T.texto2, 1); est_texto(cr, rot, x, y + 12, 12, 0, 0, cw);
             est_cor(cr, T.cartao, 1); est_ret(cr, x, y + 18, k ? cw - 54 - ks : cw, 42, 10); cairo_fill(cr);
             if (campo_ativo == k) { est_cor(cr, T.destaque, 1); cairo_set_line_width(cr, 2); est_ret(cr, x + 1, y + 19, (k ? cw - 54 - ks : cw) - 2, 40, 9); cairo_stroke(cr); }
             char vis[140]; const char *t = k ? senha : endereco;
             if (k && !est_ver_senha) { size_t n = strlen(senha); if (n > 40) n = 40; for (size_t i = 0; i < n; i++) vis[i] = '*'; vis[n] = 0; t = vis; }
+            int er = EST_TEXTO_RESPONSIVO; EST_TEXTO_RESPONSIVO = 0;   /* campo em edição: só encolhe (como antes) */
             est_cor(cr, T.texto, 1); est_texto(cr, t, x + 10, y + 46, 16, 0, 0, cw - 70 - (k ? ks : 0));
+            EST_TEXTO_RESPONSIVO = er;
             zona(x, y + 18, k ? cw - 54 - ks : cw, 42, 10 + k);
             if (k) { cairo_new_path(cr); est_olho(cr, x + cw - 46, y + 18, 42); zona(x + cw - 46, y + 18, 46, 42, 12); }
             if (k && ks) { cairo_new_path(cr); est_chave(cr, x + cw - 94, y + 18, 42); zona(x + cw - 94, y + 18, 46, 42, 16); }   /* 🔑 do Senhas */
         }
-        est_botao(cr, W - 20 - 170, 70, 170, 100, "Conectar", T.ok, 18); zona(W - 20 - 170, 70, 170, 100, 15);
-        if (msg[0]) { est_cor(cr, T.perigo, 1); est_texto(cr, msg, 20, y + 14, 13, 1, 0, W - 40); }
+        if (estreito) { est_botao(cr, 20, y, W - 40, 56, "Conectar", T.ok, 18); zona(20, y, W - 40, 56, 15); y += 64; }
+        else { est_botao(cr, W - 20 - 170, 70, 170, 100, "Conectar", T.ok, 18); zona(W - 20 - 170, 70, 170, 100, 15); }
+        if (msg[0]) { est_cor(cr, T.perigo, 1); y += est_texto_caixa(cr, msg, 20, y + 14 - 0.95 * 13 * EST_FONTE, W - 40, 13, 1, 3, 0) - est_entrelinha(13); }
         y += 26;
-        if (nends) { est_cor(cr, T.texto2, 1); est_texto(cr, "Recentes (tocar preenche o endereço)", 20, y + 8, 12, 0, 0, W - 40); y += 14; }
+        double g = EST_FONTE > 1 ? EST_FONTE : 1;   /* acima de 100% a lista desce o que o texto cresceu */
+        if (nends) { est_cor(cr, T.texto2, 1); est_texto(cr, "Recentes (tocar preenche o endereço)", 20, y + 8 * g, 12, 0, 0, W - 40); y += 14 * g; }
         for (int i = 0; i < nends && y + 50 < H; i++, y += 52) {
             est_cartao(cr, 20, y, W - 40, 46, 0); zona(20, y, W - 40 - 110, 46, 100 + i);
-            est_cor(cr, T.texto, 1); est_texto(cr, ends[i], 34, y + 29, 15, 1, 0, W - 200);
+            est_cor(cr, T.texto, 1); est_texto(cr, ends[i], 34, y + 29, 15, 1, 0, W - 40 - 14 - 110);
             est_botao(cr, W - 20 - 100, y + 4, 92, 38, "Esquecer", "#5b7894", 12); zona(W - 20 - 100, y + 4, 92, 38, 200 + i);
         }
         est_mt_desenha(cr, W, H);
     }
     cairo_pop_group_to_source(cr); cairo_paint(cr);
-    cairo_surface_flush(sup); XFlush(d); sujo = 0;
+    cairo_surface_flush(sup); if (d) XFlush(d); sujo = 0;
 }
 
 /* ---- entrada ---- */
@@ -180,6 +193,17 @@ static void tecla_campo(XKeyEvent *ke) {
 }
 
 int main(void) {
+    EST_TEXTO_RESPONSIVO = 1;   /* F6b (24/12): rótulos com limite abreviam / "…" em vez de encolher sem fim */
+    if (getenv("VNC_PNG")) {   /* prévia sem X e sem rede (F6b): VNC_TELA = form | erro | barra; recentes de $HOME/.estacao */
+        tema_carrega(); const char *tl = getenv("VNC_TELA") ? getenv("VNC_TELA") : "form";
+        if (getenv("VNC_W")) W = atoi(getenv("VNC_W"));
+        if (getenv("VNC_H")) H = atoi(getenv("VNC_H"));
+        sup = cairo_image_surface_create(CAIRO_FORMAT_RGB24, W, H); cr = cairo_create(sup);
+        le_ends(); snprintf(endereco, sizeof endereco, "192.168.0.20:1"); snprintf(senha, sizeof senha, "segredo1");
+        if (!strcmp(tl, "barra")) { previa_barra = 1; snprintf(endereco, sizeof endereco, "Área de trabalho do computador da sala (alan-desktop)"); }
+        else if (!strcmp(tl, "erro")) { campo_ativo = 0; snprintf(msg, sizeof msg, "Não conectou em 192.168.0.20:5901: a conexão foi recusada pelo computador (o servidor VNC está ligado?)"); }
+        desenha(); cairo_surface_write_to_png(sup, getenv("VNC_PNG")); return 0;
+    }
     if (!(d = XOpenDisplay(NULL))) return 1;
     tema_carrega();
     if (est_ja_aberto(d, "vnc")) return 0;
